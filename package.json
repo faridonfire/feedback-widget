@@ -1,0 +1,66 @@
+{
+  "name": "@faridonfire/feedback-widget",
+  "version": "0.1.0",
+  "description": "Drop-in React feedback widget (bug reports, feature requests, screenshots) that talks to any backend and carries your signed-in user's context.",
+  "license": "MIT",
+  "author": "faridonfire",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/faridonfire/feedback-widget.git"
+  },
+  "homepage": "https://github.com/faridonfire/feedback-widget#readme",
+  "keywords": [
+    "react",
+    "feedback",
+    "widget",
+    "bug-report",
+    "feature-request",
+    "screenshot"
+  ],
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepare": "tsup",
+    "example:server": "node examples/server/server.mjs"
+  },
+  "peerDependencies": {
+    "react": ">=17",
+    "react-dom": ">=17"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "jsdom": "^31.0.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tsup": "^9.0.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.1",
+    "vitest": "^4.1.12"
+  }
+}
