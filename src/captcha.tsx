@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import type { CaptchaConfig } from "./types";
+import { useEffect, useId, useRef, useState } from "react";
+import type { CaptchaConfig, ChallengeCaptcha, TurnstileCaptcha } from "./types";
 
 type TurnstileApi = {
   render: (el: HTMLElement, opts: Record<string, unknown>) => string;
@@ -42,6 +42,62 @@ export function loadTurnstile(): Promise<TurnstileApi> {
  * expires or errors. Bump `resetKey` after each submit: a token is good for one use.
  */
 export function CaptchaBox(props: { config: CaptchaConfig; onToken: (token: string | null) => void; resetKey: number }) {
+  return props.config.provider === "challenge"
+    ? <ChallengeBox {...props} config={props.config} />
+    : <TurnstileBox {...props} config={props.config} />;
+}
+
+/** The token for a challenge answer: `<id>:<answer>` (trimmed), or null while it is empty. */
+export const challengeToken = (id: string, answer: string) => (answer.trim() ? `${id}:${answer.trim()}` : null);
+
+function ChallengeBox(props: { config: ChallengeCaptcha; onToken: (token: string | null) => void; resetKey: number }) {
+  const { config, onToken, resetKey } = props;
+  const inputId = useId();
+  const [challenge, setChallenge] = useState<{ id: string; question: string } | null>(null);
+  const [answer, setAnswer] = useState("");
+  const [failed, setFailed] = useState(false);
+  const onTokenRef = useRef(onToken);
+  onTokenRef.current = onToken;
+  const fetchRef = useRef(config.fetchChallenge);
+  fetchRef.current = config.fetchChallenge;
+
+  useEffect(() => {
+    let cancelled = false;
+    setChallenge(null);
+    setAnswer("");
+    setFailed(false);
+    onTokenRef.current(null);
+    fetchRef.current().then(
+      (c) => !cancelled && setChallenge(c),
+      () => !cancelled && setFailed(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [resetKey]);
+
+  return (
+    <div data-feedback-captcha="" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <label htmlFor={inputId} style={{ fontSize: 13, color: "var(--fw-text)" }}>
+        {config.label ?? "Quick check"}: {failed ? "couldn't load the question. Close and reopen the form." : (challenge?.question ?? "…")}
+      </label>
+      <input
+        id={inputId}
+        inputMode="numeric"
+        autoComplete="off"
+        value={answer}
+        disabled={!challenge}
+        onChange={(e) => {
+          setAnswer(e.target.value);
+          onTokenRef.current(challenge ? challengeToken(challenge.id, e.target.value) : null);
+        }}
+        style={{ padding: "8px 10px", fontSize: 13, background: "var(--fw-bg)", color: "var(--fw-text)", border: "1px solid var(--fw-border)", borderRadius: 6, fontFamily: "inherit", width: 120, boxSizing: "border-box" }}
+      />
+    </div>
+  );
+}
+
+function TurnstileBox(props: { config: TurnstileCaptcha; onToken: (token: string | null) => void; resetKey: number }) {
   const { config, onToken, resetKey } = props;
   const el = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);

@@ -97,7 +97,7 @@ const DEFAULT_LABELS: Required<FeedbackLabels> = {
   viewMine: "View my feedback",
   subjectPlaceholder: "Subject (optional)",
   submit: "Submit",
-  captchaRequired: "Please complete the check above.",
+  captchaRequired: "Please answer the check above.",
   sending: "Sending...",
   back: "Back",
   done: "Done",

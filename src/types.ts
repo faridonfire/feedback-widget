@@ -154,7 +154,8 @@ export interface TypeOption {
  * sends the token as `payload.captchaToken`. Verify it server-side (see `verifyTurnstile` in
  * `@faridonfire/feedback-widget/server`).
  */
-export interface CaptchaConfig {
+/** Cloudflare Turnstile: a hosted check. Verify the token on your server (verifyTurnstile). */
+export interface TurnstileCaptcha {
   provider: "turnstile";
   /** Your Turnstile site key (public). */
   siteKey: string;
@@ -163,3 +164,18 @@ export interface CaptchaConfig {
   action?: string;
   size?: "normal" | "flexible" | "compact";
 }
+
+/** A question from your own server (e.g. "What is 4 + 7?"), with no third party. */
+export interface ChallengeCaptcha {
+  provider: "challenge";
+  /**
+   * Gets a new question. Your server keeps the answer for `id` and accepts it once. The widget
+   * calls this when the form opens and again after every submit.
+   */
+  fetchChallenge: () => Promise<{ id: string; question: string }>;
+  /** Label above the question. Default "Quick check". */
+  label?: string;
+}
+
+/** The token goes out as `payload.captchaToken`: Turnstile's token, or `<id>:<answer>` for a challenge. */
+export type CaptchaConfig = TurnstileCaptcha | ChallengeCaptcha;

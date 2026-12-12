@@ -108,3 +108,31 @@ describe("verifyTurnstile", () => {
     expect((await verifyTurnstile({ token: "t", secret: "s", fetch: down as unknown as typeof fetch })).errorCodes).toEqual(["network-error"]);
   });
 });
+
+describe("captcha (challenge from your server)", () => {
+  it("shows the question, sends <id>:<answer>, and asks a new question after each try", async () => {
+    const sent: FeedbackPayload[] = [];
+    let n = 0;
+    const fetchChallenge = vi.fn(async () => ({ id: `c${++n}`, question: n === 1 ? "What is 2 + 3?" : "What is 4 + 4?" }));
+    const transport: FeedbackTransport = {
+      submit: async (p) => {
+        sent.push(p);
+        throw new Error("captcha_failed");
+      },
+    };
+    render(<FeedbackWidget transport={transport} captcha={{ provider: "challenge", fetchChallenge }} />);
+    await openForm();
+    const input = await screen.findByLabelText(/What is 2 \+ 3\?/);
+    const submit = screen.getByRole("button", { name: "Submit" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: " 5 " } });
+    expect(submit.disabled).toBe(false);
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+    expect(sent[0]!.captchaToken).toBe("c1:5");
+    expect(await screen.findByLabelText(/What is 4 \+ 4\?/)).toBeTruthy();
+    expect(fetchChallenge).toHaveBeenCalledTimes(2);
+    expect(submit.disabled).toBe(true);
+  });
+});
