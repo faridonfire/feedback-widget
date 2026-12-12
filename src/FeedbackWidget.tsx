@@ -19,6 +19,7 @@ import {
   type ReactNode,
 } from "react";
 import { useFeedback, useHasFeedbackProvider, type FeedbackConfig } from "./context";
+import { CaptchaBox } from "./captcha";
 import { createRestTransport, getBrowserMetadata } from "./transport";
 import {
   AlertIcon, ArrowLeftIcon, BugIcon, CameraIcon, ImageIcon, InboxIcon,
@@ -73,6 +74,7 @@ export interface FeedbackLabels {
   viewMine?: string;
   subjectPlaceholder?: string;
   submit?: string;
+  captchaRequired?: string;
   sending?: string;
   back?: string;
   done?: string;
@@ -95,6 +97,7 @@ const DEFAULT_LABELS: Required<FeedbackLabels> = {
   viewMine: "View my feedback",
   subjectPlaceholder: "Subject (optional)",
   submit: "Submit",
+  captchaRequired: "Please complete the check above.",
   sending: "Sending...",
   back: "Back",
   done: "Done",
@@ -214,6 +217,8 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
   const [cropMode, setCropMode] = useState<CropState | null>(null);
   const [hideForCapture, setHideForCapture] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
   const cropImgRef = useRef<HTMLImageElement | null>(null);
   const cropOriginRef = useRef<{ x: number; y: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -387,6 +392,7 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
 
   const submit = async () => {
     if (!type || !message.trim()) return;
+    if (cfg.captcha && !captchaToken) { setError(L.captchaRequired); return; }
     if (!transport) { setError("Feedback backend not configured (pass apiBase or transport)."); return; }
     setSubmitting(true); setError(""); setStorageUnavailable(false);
     try {
@@ -416,6 +422,7 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
       if (live.app) payload.app = live.app;
       if (subject.trim()) payload.subject = subject.trim();
       if (attachments.length) payload.attachments = attachments;
+      if (cfg.captcha && captchaToken) payload.captchaToken = captchaToken;
       const result = await transport.submit(payload);
       onSubmitted?.(result, payload);
       setStep("done");
@@ -424,6 +431,8 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
       setError(err instanceof Error ? err.message : "Failed to submit");
     } finally {
       setSubmitting(false);
+      // A captcha token is good for one submission: get a fresh one for the next try.
+      if (cfg.captcha) setCaptchaReset((n) => n + 1);
     }
   };
 
@@ -459,7 +468,7 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
   const thumb: CSSProperties = { position: "relative", width: 56, height: 56, borderRadius: 6, overflow: "hidden", border: "1px solid var(--fw-border)", background: "var(--fw-bg)" };
   const disabledIf = (d: boolean): CSSProperties => (d ? { opacity: 0.5, cursor: "not-allowed" } : {});
   const captureDisabled = !captureSupported || capturing || staged.length >= maxFiles;
-  const submitDisabled = submitting || !message.trim();
+  const submitDisabled = submitting || !message.trim() || (!!cfg.captcha && !captchaToken);
   const userName = user ? (user.name ?? user.email ?? user.id ?? null) : null;
 
   return (
@@ -598,6 +607,7 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
                   </div>
                 )}
 
+                {cfg.captcha && <CaptchaBox config={cfg.captcha} onToken={setCaptchaToken} resetKey={captchaReset} />}
                 {error && <p role="alert" style={{ color: "var(--fw-danger)", fontSize: 12, margin: 0 }}>{error}</p>}
                 <div style={{ display: "flex", gap: 8 }}>
                   {!(defaultType && types.length === 1) && (

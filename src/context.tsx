@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import type {
+  CaptchaConfig,
   FeedbackContext,
   FeedbackTransport,
   FeedbackUser,
@@ -33,6 +34,8 @@ export interface FeedbackConfig {
   getContext?: () => FeedbackContext | Promise<FeedbackContext>;
   /** Identifies the sending app/surface. */
   app?: string;
+  /** Protect the form with a captcha (Cloudflare Turnstile). The token goes out as `payload.captchaToken`. */
+  captcha?: CaptchaConfig;
 }
 
 export interface FeedbackCtx {
@@ -83,7 +86,7 @@ export function FeedbackProvider({ children, ...config }: FeedbackProviderProps)
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       config.apiBase, config.endpoints, config.getToken, config.headers, config.credentials,
-      config.transport, config.user, config.context, config.getContext, config.app, runtimeUser, runtimeCtx,
+      config.transport, config.user, config.context, config.getContext, config.app, config.captcha, runtimeUser, runtimeCtx,
     ],
   );
 

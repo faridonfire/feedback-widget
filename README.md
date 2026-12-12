@@ -191,6 +191,33 @@ Theme with CSS instead of props by setting `--feedback-accent`, `--feedback-on-a
 
 "Capture region" uses `getDisplayMedia`, so the browser asks the user to share the tab. The widget hides itself during capture, then lets the user drag a rectangle over the screenshot and attaches only that region. It's disabled where the API isn't available (most mobile browsers).
 
+## Captcha (Cloudflare Turnstile)
+
+Anonymous forms attract spam. Pass `captcha` and the form shows a Turnstile check above Submit, keeps Submit disabled until it passes, and sends the token as `payload.captchaToken`. A token is good for one submission, so the widget asks for a fresh check after every try.
+
+```tsx
+<FeedbackWidget
+  apiBase="https://example.com/api"
+  captcha={{ provider: "turnstile", siteKey: "0x4AAAAAAA..." }}
+/>
+```
+
+Verify the token on your server before storing anything:
+
+```ts
+import { verifyTurnstile } from "@faridonfire/feedback-widget/server";
+
+const v = await verifyTurnstile({
+  token: body.captchaToken,
+  secret: process.env.TURNSTILE_SECRET,
+  remoteip: clientIp,                // optional
+  expectedHostname: "example.com",   // optional, recommended
+});                                  // expectedAction defaults to "feedback"
+if (!v.success) return reply(403, { error: "captcha_failed" });
+```
+
+If your page sets a Content-Security-Policy, allow `https://challenges.cloudflare.com` in `script-src` and `frame-src`.
+
 ## Security
 
 The widget runs in the user's browser, so everything it sends is client-supplied. Your backend is the security boundary:
@@ -198,7 +225,7 @@ The widget runs in the user's browser, so everything it sends is client-supplied
 - Take identity from the verified token or session, never from `payload.user`. `user` and `context` can be forged; store them as context, not for authorization.
 - Validate on the server: message length, `type`, and for attachments the content type and size (the browser's checks are a convenience only). Issue single-use, short-lived upload URLs bound to a content type.
 - Serve uploaded files from a separate domain or with `X-Content-Type-Options: nosniff` and a sandbox CSP, so an upload can never run as a page.
-- Rate-limit `POST /feedback`, especially if anonymous submissions are allowed.
+- Rate-limit `POST /feedback`, especially if anonymous submissions are allowed, and turn on `captcha` for anonymous forms (verify the token server-side).
 - Lock CORS to your app's origin.
 - Map only the user fields you need into `user`. Don't pass your auth SDK's whole user object.
 

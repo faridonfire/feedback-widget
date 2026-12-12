@@ -64,6 +64,8 @@ export interface FeedbackPayload {
   /** Browser info: url, userAgent, viewport, referrer, language, timezone. */
   metadata: Record<string, unknown>;
   attachments?: FeedbackAttachment[];
+  /** The captcha response token (when `captcha` is set). Single use: verify it on your server before storing anything. */
+  captchaToken?: string;
 }
 
 /** A row in the "My feedback" list. */
@@ -144,4 +146,20 @@ export interface TypeOption {
   placeholder?: string;
   /** Any React node; built-in icons are used for the default types. */
   icon?: React.ReactNode;
+}
+
+/**
+ * Captcha on the form. Built in: Cloudflare Turnstile (`provider: "turnstile"`); the widget loads
+ * Turnstile's script, renders the check above Submit, keeps Submit disabled until it passes, and
+ * sends the token as `payload.captchaToken`. Verify it server-side (see `verifyTurnstile` in
+ * `@faridonfire/feedback-widget/server`).
+ */
+export interface CaptchaConfig {
+  provider: "turnstile";
+  /** Your Turnstile site key (public). */
+  siteKey: string;
+  theme?: "light" | "dark" | "auto";
+  /** Turnstile `action`, checked on the server to bind the token to this form. Default "feedback". */
+  action?: string;
+  size?: "normal" | "flexible" | "compact";
 }
