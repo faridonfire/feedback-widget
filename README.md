@@ -8,10 +8,21 @@ A drop-in React feedback widget: bug reports, feature requests, general feedback
 
 ## Install
 
+Each version is a GitHub Release with the built tarball attached. Install it by URL: no registry
+token, nothing to build at install time, and the lockfile pins the exact bytes (integrity hash).
+
 ```bash
-npm install github:faridonfire/feedback-widget
-# or
-pnpm add github:faridonfire/feedback-widget
+npm i https://github.com/faridonfire/feedback-widget/releases/download/v0.2.0/faridonfire-feedback-widget-0.2.0.tgz
+```
+
+To upgrade, run the same command with the new version.
+
+### Releasing
+
+```bash
+npm version minor --no-git-tag-version   # or patch / major
+git commit -am "vX.Y.Z" && git push
+npm run release                          # tests, builds, tags vX.Y.Z, uploads the tarball
 ```
 
 ## Quick start
