@@ -1,6 +1,6 @@
 {
   "name": "@faridonfire/feedback-widget",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Drop-in React feedback widget (bug reports, feature requests, screenshots) that talks to any backend and carries your signed-in user's context.",
   "license": "MIT",
   "author": "faridonfire",
@@ -31,6 +31,16 @@
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
       }
+    },
+    "./server": {
+      "import": {
+        "types": "./dist/server.d.ts",
+        "default": "./dist/server.js"
+      },
+      "require": {
+        "types": "./dist/server.d.cts",
+        "default": "./dist/server.cjs"
+      }
     }
   },
   "files": [
@@ -45,7 +55,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "prepare": "tsup",
-    "example:server": "node examples/server/server.mjs"
+    "example:server": "node examples/server/server.mjs",
+    "release": "bash scripts/release.sh"
   },
   "peerDependencies": {
     "react": ">=17",

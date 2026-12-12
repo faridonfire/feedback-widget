@@ -19,6 +19,7 @@ import {
   type ReactNode,
 } from "react";
 import { useFeedback, useHasFeedbackProvider, type FeedbackConfig } from "./context";
+import { CaptchaBox } from "./captcha";
 import { createRestTransport, getBrowserMetadata } from "./transport";
 import {
   AlertIcon, ArrowLeftIcon, BugIcon, CameraIcon, ImageIcon, InboxIcon,
@@ -73,6 +74,7 @@ export interface FeedbackLabels {
   viewMine?: string;
   subjectPlaceholder?: string;
   submit?: string;
+  captchaRequired?: string;
   sending?: string;
   back?: string;
   done?: string;
@@ -95,11 +97,12 @@ const DEFAULT_LABELS: Required<FeedbackLabels> = {
   viewMine: "View my feedback",
   subjectPlaceholder: "Subject (optional)",
   submit: "Submit",
+  captchaRequired: "Please answer the check above.",
   sending: "Sending...",
   back: "Back",
   done: "Done",
   attach: "Attach",
-  capture: "Capture region",
+  capture: "Screenshot",
   capturing: "Capturing…",
   page: "Page",
   from: "From",
@@ -130,6 +133,15 @@ export interface FeedbackWidgetProps extends FeedbackConfig {
   maxFileBytes?: number;
   /** Allow tab capture (needs getDisplayMedia). Default true. */
   enableCapture?: boolean;
+  /**
+   * How screenshots are saved: "image/png" (default, exact), "image/jpeg" or "image/webp" (much
+   * smaller; quality 0.85). Attached files are sent as they are.
+   */
+  captureType?: "image/png" | "image/jpeg" | "image/webp";
+  /** Scale screenshots down so neither side is longer than this (px). Default: no limit. */
+  captureMaxSide?: number;
+  /** Image types a person may attach. Default PNG, JPEG, WebP and GIF. */
+  acceptTypes?: string[];
   /** Base z-index. The trigger uses it; backdrop +50, panel +60, crop +100. Default 100. */
   zIndex?: number;
   /** Format list dates. Default: `toLocaleDateString()`. */
@@ -142,7 +154,7 @@ export interface FeedbackWidgetProps extends FeedbackConfig {
 
 type Step = "closed" | "type" | "form" | "done" | "mine";
 
-const ACCEPT_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const ACCEPT_TYPES: string[] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
 type StagedFile = { id: string; file: File; previewUrl: string; kind: AttachmentKind; capturedAt?: string };
 type CropState = { dataUrl: string; canvasWidth: number; rect: { x: number; y: number; w: number; h: number } | null };
@@ -163,6 +175,7 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
   const {
     trigger = true, position = "bottom-right", types = DEFAULT_TYPES, defaultType,
     hideIdentity = false, maxFiles = 3, maxFileBytes = 5 * 1024 * 1024, enableCapture = true,
+    captureType = "image/png", captureMaxSide, acceptTypes = ACCEPT_TYPES,
     zIndex = 100, formatDate = (iso: string) => new Date(iso).toLocaleDateString(),
     onSubmitted, onError, footer, theme,
   } = props;
@@ -214,6 +227,8 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
   const [cropMode, setCropMode] = useState<CropState | null>(null);
   const [hideForCapture, setHideForCapture] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
   const cropImgRef = useRef<HTMLImageElement | null>(null);
   const cropOriginRef = useRef<{ x: number; y: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -273,7 +288,7 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
     const next = [...staged];
     for (const f of files) {
       if (next.length >= maxFiles) { setFileError(`Max ${maxFiles} files`); break; }
-      if (!ACCEPT_TYPES.includes(f.type)) { setFileError("Only PNG, JPEG, WebP, or GIF images"); continue; }
+      if (!acceptTypes.includes(f.type)) { setFileError(`Only ${acceptTypes.map((t) => t.replace("image/", "").toUpperCase()).join(", ")} images`); continue; }
       if (f.size > maxFileBytes) { setFileError(`Each file must be ≤ ${fmtBytes(maxFileBytes)}`); continue; }
       next.push({ id: uid(), file: f, previewUrl: URL.createObjectURL(f), kind: "attached" });
     }
@@ -361,8 +376,9 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
     if (cropMode?.rect && cropMode.rect.w < 6 && cropMode.rect.h < 6) setCropMode({ ...cropMode, rect: null });
   }
   const cropValid = !!cropMode?.rect && cropMode.rect.w >= 8 && cropMode.rect.h >= 8;
-  async function confirmCrop() {
-    if (!cropMode?.rect || !cropValid) return;
+  /** Attaches the selected region (`whole` false) or the whole screenshot (`whole` true). */
+  async function confirmCrop(whole = false) {
+    if (!cropMode || (!whole && (!cropMode.rect || !cropValid))) return;
     const imgEl = cropImgRef.current;
     if (!imgEl) return;
     if (staged.length >= maxFiles) { setFileError(`Max ${maxFiles} files`); setCropMode(null); return; }
@@ -370,23 +386,35 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
     img.src = cropMode.dataUrl;
     await new Promise<void>((r, j) => { img.onload = () => r(); img.onerror = () => j(new Error("crop load failed")); });
     const scale = cropMode.canvasWidth / imgEl.getBoundingClientRect().width;
-    const { x, y, w, h } = cropMode.rect;
-    const out = document.createElement("canvas");
-    out.width = Math.round(w * scale);
-    out.height = Math.round(h * scale);
-    const octx = out.getContext("2d");
-    if (!octx) { setFileError("Crop failed"); setCropMode(null); return; }
-    octx.drawImage(img, x * scale, y * scale, w * scale, h * scale, 0, 0, out.width, out.height);
-    const blob = await new Promise<Blob | null>((r) => out.toBlob(r, "image/png"));
+    const src = whole || !cropMode.rect
+      ? { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight }
+      : { x: cropMode.rect.x * scale, y: cropMode.rect.y * scale, w: cropMode.rect.w * scale, h: cropMode.rect.h * scale };
+    // Too big for maxFileBytes? Try again at lower quality, then smaller, before giving up.
+    let blob: Blob | null = null;
+    for (const step of encodeSteps(captureType)) {
+      const { width, height } = fitSide(src.w * step.scale, src.h * step.scale, captureMaxSide);
+      const out = document.createElement("canvas");
+      out.width = width;
+      out.height = height;
+      const octx = out.getContext("2d");
+      if (!octx) break;
+      if (captureType === "image/jpeg") { octx.fillStyle = "#ffffff"; octx.fillRect(0, 0, width, height); }
+      octx.drawImage(img, src.x, src.y, src.w, src.h, 0, 0, width, height);
+      blob = await new Promise<Blob | null>((r) => out.toBlob(r, captureType, step.quality));
+      if (!blob || blob.size <= maxFileBytes) break;
+    }
     if (!blob) { setFileError("Crop failed"); setCropMode(null); return; }
-    if (blob.size > maxFileBytes) { setFileError(`Cropped image exceeds ${fmtBytes(maxFileBytes)}`); setCropMode(null); return; }
-    const file = new File([blob], `region-${Date.now()}.png`, { type: "image/png" });
+    if (blob.size > maxFileBytes) { setFileError(`Screenshot exceeds ${fmtBytes(maxFileBytes)}: select a smaller region`); return; }
+    const type = blob.type || captureType;
+    const ext = type === "image/jpeg" ? "jpg" : type === "image/webp" ? "webp" : "png";
+    const file = new File([blob], `${whole ? "screenshot" : "region"}-${Date.now()}.${ext}`, { type });
     setStaged((cur) => [...cur, { id: uid(), file, previewUrl: URL.createObjectURL(file), kind: "screenshot", capturedAt: new Date().toISOString() }]);
     setCropMode(null);
   }
 
   const submit = async () => {
     if (!type || !message.trim()) return;
+    if (cfg.captcha && !captchaToken) { setError(L.captchaRequired); return; }
     if (!transport) { setError("Feedback backend not configured (pass apiBase or transport)."); return; }
     setSubmitting(true); setError(""); setStorageUnavailable(false);
     try {
@@ -416,6 +444,7 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
       if (live.app) payload.app = live.app;
       if (subject.trim()) payload.subject = subject.trim();
       if (attachments.length) payload.attachments = attachments;
+      if (cfg.captcha && captchaToken) payload.captchaToken = captchaToken;
       const result = await transport.submit(payload);
       onSubmitted?.(result, payload);
       setStep("done");
@@ -424,6 +453,8 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
       setError(err instanceof Error ? err.message : "Failed to submit");
     } finally {
       setSubmitting(false);
+      // A captcha token is good for one submission: get a fresh one for the next try.
+      if (cfg.captcha) setCaptchaReset((n) => n + 1);
     }
   };
 
@@ -459,7 +490,7 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
   const thumb: CSSProperties = { position: "relative", width: 56, height: 56, borderRadius: 6, overflow: "hidden", border: "1px solid var(--fw-border)", background: "var(--fw-bg)" };
   const disabledIf = (d: boolean): CSSProperties => (d ? { opacity: 0.5, cursor: "not-allowed" } : {});
   const captureDisabled = !captureSupported || capturing || staged.length >= maxFiles;
-  const submitDisabled = submitting || !message.trim();
+  const submitDisabled = submitting || !message.trim() || (!!cfg.captcha && !captchaToken);
   const userName = user ? (user.name ?? user.email ?? user.id ?? null) : null;
 
   return (
@@ -485,9 +516,10 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
       {cropMode && (
         <div style={{ position: "fixed", inset: 0, zIndex: zIndex + 100, background: "rgba(0,0,0,0.78)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: 16 }}>
           <div style={{ background: "rgba(20,20,20,0.95)", color: "white", padding: "8px 14px", borderRadius: 8, fontSize: 12, display: "flex", alignItems: "center", gap: 10 }}>
-            <span>{cropMode.rect && cropMode.rect.w > 4 ? `${Math.round(cropMode.rect.w)} × ${Math.round(cropMode.rect.h)}` : "Drag on the screenshot to select a region"}</span>
+            <span>{cropMode.rect && cropMode.rect.w > 4 ? `${Math.round(cropMode.rect.w)} × ${Math.round(cropMode.rect.h)}` : "Drag to attach just a region, or attach the whole screenshot"}</span>
             <button type="button" onClick={() => { setCropMode(null); void captureScreen(); }} style={cropBtn}>Re-capture</button>
             <button type="button" onClick={() => setCropMode(null)} style={cropBtn}>Cancel</button>
+            <button type="button" onClick={() => void confirmCrop(true)} style={cropBtn}>Attach whole screenshot</button>
             <button
               type="button"
               onClick={() => void confirmCrop()}
@@ -560,7 +592,7 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
                       <button type="button" style={{ ...ghostBtn, padding: "6px 10px", display: "inline-flex", alignItems: "center", gap: 4 }} onClick={() => fileInputRef.current?.click()}>
                         <PaperclipIcon size={12} /> {L.attach}
                       </button>
-                      {enableCapture && (
+                      {captureSupported && (
                         <button
                           type="button"
                           disabled={captureDisabled}
@@ -576,7 +608,7 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
                     <input
                       ref={fileInputRef}
                       type="file"
-                      accept={ACCEPT_TYPES.join(",")}
+                      accept={acceptTypes.join(",")}
                       multiple
                       style={{ display: "none" }}
                       data-testid="fw-file-input"
@@ -598,6 +630,7 @@ export function FeedbackWidget(props: FeedbackWidgetProps) {
                   </div>
                 )}
 
+                {cfg.captcha && <CaptchaBox config={cfg.captcha} onToken={setCaptchaToken} resetKey={captchaReset} />}
                 {error && <p role="alert" style={{ color: "var(--fw-danger)", fontSize: 12, margin: 0 }}>{error}</p>}
                 <div style={{ display: "flex", gap: 8 }}>
                   {!(defaultType && types.length === 1) && (
@@ -722,6 +755,22 @@ function MyFeedbackPanel({
 const cropBtn: CSSProperties = { background: "transparent", color: "white", border: "1px solid rgba(255,255,255,0.3)", borderRadius: 5, padding: "4px 10px", fontSize: 11, cursor: "pointer" };
 
 function clamp(v: number, lo: number, hi: number) { return Math.max(lo, Math.min(v, hi)); }
+/**
+ * The tries for fitting a screenshot under maxFileBytes: lossy types step quality down, then size;
+ * PNG (lossless) only steps size down.
+ */
+export function encodeSteps(type: string): { quality: number; scale: number }[] {
+  const lossy = type !== "image/png";
+  return lossy
+    ? [{ quality: 0.85, scale: 1 }, { quality: 0.7, scale: 1 }, { quality: 0.6, scale: 0.8 }, { quality: 0.55, scale: 0.6 }, { quality: 0.5, scale: 0.45 }]
+    : [{ quality: 1, scale: 1 }, { quality: 1, scale: 0.75 }, { quality: 1, scale: 0.5 }, { quality: 1, scale: 0.35 }];
+}
+
+/** The output size for a w×h image whose longest side may be at most `max` (no upscaling). */
+export function fitSide(w: number, h: number, max?: number) {
+  const k = max && max > 0 ? Math.min(1, max / Math.max(w, h)) : 1;
+  return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) };
+}
 
 function fmtBytes(n: number) {
   return n >= 1024 * 1024 ? `${Math.round(n / (1024 * 1024))} MB` : `${Math.round(n / 1024)} KB`;

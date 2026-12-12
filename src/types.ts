@@ -64,6 +64,8 @@ export interface FeedbackPayload {
   /** Browser info: url, userAgent, viewport, referrer, language, timezone. */
   metadata: Record<string, unknown>;
   attachments?: FeedbackAttachment[];
+  /** The captcha response token (when `captcha` is set). Single use: verify it on your server before storing anything. */
+  captchaToken?: string;
 }
 
 /** A row in the "My feedback" list. */
@@ -145,3 +147,35 @@ export interface TypeOption {
   /** Any React node; built-in icons are used for the default types. */
   icon?: React.ReactNode;
 }
+
+/**
+ * Captcha on the form. Built in: Cloudflare Turnstile (`provider: "turnstile"`); the widget loads
+ * Turnstile's script, renders the check above Submit, keeps Submit disabled until it passes, and
+ * sends the token as `payload.captchaToken`. Verify it server-side (see `verifyTurnstile` in
+ * `@faridonfire/feedback-widget/server`).
+ */
+/** Cloudflare Turnstile: a hosted check. Verify the token on your server (verifyTurnstile). */
+export interface TurnstileCaptcha {
+  provider: "turnstile";
+  /** Your Turnstile site key (public). */
+  siteKey: string;
+  theme?: "light" | "dark" | "auto";
+  /** Turnstile `action`, checked on the server to bind the token to this form. Default "feedback". */
+  action?: string;
+  size?: "normal" | "flexible" | "compact";
+}
+
+/** A question from your own server (e.g. "What is 4 + 7?"), with no third party. */
+export interface ChallengeCaptcha {
+  provider: "challenge";
+  /**
+   * Gets a new question. Your server keeps the answer for `id` and accepts it once. The widget
+   * calls this when the form opens and again after every submit.
+   */
+  fetchChallenge: () => Promise<{ id: string; question: string }>;
+  /** Label above the question. Default "Quick check". */
+  label?: string;
+}
+
+/** The token goes out as `payload.captchaToken`: Turnstile's token, or `<id>:<answer>` for a challenge. */
+export type CaptchaConfig = TurnstileCaptcha | ChallengeCaptcha;
